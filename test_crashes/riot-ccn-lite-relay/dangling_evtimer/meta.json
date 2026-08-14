@@ -1,0 +1,6 @@
+{
+  "firmware": "riot-ccn-lite-relay",
+  "case_id": "dangling_evtimer",
+  "dataset": "MultiFuzz",
+  "source_id": "dangling_evtimer"
+}

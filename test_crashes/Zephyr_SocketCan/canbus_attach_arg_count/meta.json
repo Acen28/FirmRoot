@@ -1,0 +1,6 @@
+{
+  "firmware": "Zephyr_SocketCan",
+  "case_id": "canbus_attach_arg_count",
+  "dataset": "MultiFuzz",
+  "source_id": "canbus_attach_arg_count"
+}

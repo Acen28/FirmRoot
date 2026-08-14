@@ -1,0 +1,6 @@
+{
+  "firmware": "Zephyr_SocketCan",
+  "case_id": "net_pkt",
+  "dataset": "MultiFuzz",
+  "source_id": "net_pkt"
+}

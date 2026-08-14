@@ -1,0 +1,6 @@
+{
+  "firmware": "Zephyr_SocketCan",
+  "case_id": "pwm_cycles",
+  "dataset": "MultiFuzz",
+  "source_id": "pwm_cycles"
+}

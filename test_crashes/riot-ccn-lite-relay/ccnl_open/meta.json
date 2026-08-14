@@ -1,0 +1,6 @@
+{
+  "firmware": "riot-ccn-lite-relay",
+  "case_id": "ccnl_open",
+  "dataset": "MultiFuzz",
+  "source_id": "ccnl_open"
+}

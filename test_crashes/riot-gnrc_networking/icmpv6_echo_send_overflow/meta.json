@@ -1,0 +1,6 @@
+{
+  "firmware": "riot-gnrc_networking",
+  "case_id": "icmpv6_echo_send_overflow",
+  "dataset": "MultiFuzz",
+  "source_id": "icmpv6_echo_send_overflow"
+}

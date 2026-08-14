@@ -1,0 +1,3 @@
+[submodule "backend/ghidra"]
+	path = backend/ghidra
+	url = https://github.com/icicle-emu/ghidra

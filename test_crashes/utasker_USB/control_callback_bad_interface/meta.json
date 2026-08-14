@@ -1,0 +1,6 @@
+{
+  "firmware": "utasker_USB",
+  "case_id": "control_callback_bad_interface",
+  "dataset": "MultiFuzz",
+  "source_id": "control_callback_bad_interface"
+}

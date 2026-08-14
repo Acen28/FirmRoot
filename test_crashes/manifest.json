@@ -1,0 +1,173 @@
+[
+  {
+    "firmware": "3DPrinter",
+    "case_id": "fuzzware_39",
+    "dataset": "Fuzzware",
+    "source_id": "39",
+    "source_type": "single_dir_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\3DPrinter\\crashing_input",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\3DPrinter\\config.yml"
+  },
+  {
+    "firmware": "6LoWPAN_Receiver",
+    "case_id": "fragment_offset_oob",
+    "dataset": "MultiFuzz",
+    "source_id": "fragment_offset_oob",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\6LoWPAN_Receiver\\fragment_offset_oob",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\6LoWPAN_Receiver\\config.yml"
+  },
+  {
+    "firmware": "6LoWPAN_Receiver",
+    "case_id": "sercom0_init",
+    "dataset": "MultiFuzz",
+    "source_id": "sercom0_init",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\6LoWPAN_Receiver\\sercom0_init",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\6LoWPAN_Receiver\\config.yml"
+  },
+  {
+    "firmware": "Gateway",
+    "case_id": "fuzzware_24",
+    "dataset": "Fuzzware",
+    "source_id": "24",
+    "source_type": "single_dir_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Gateway\\crashing_input",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Gateway\\config.yml"
+  },
+  {
+    "firmware": "Reflow Oven",
+    "case_id": "fuzzware_26",
+    "dataset": "Fuzzware",
+    "source_id": "26",
+    "source_type": "single_dir_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Reflow Oven\\crashing_input",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Reflow Oven\\config.yml"
+  },
+  {
+    "firmware": "riot-ccn-lite-relay",
+    "case_id": "bad_ccnl_cs",
+    "dataset": "MultiFuzz",
+    "source_id": "bad_ccnl_cs",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\riot-ccn-lite-relay\\bad_ccnl_cs",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\riot-ccn-lite-relay\\config.yml"
+  },
+  {
+    "firmware": "riot-ccn-lite-relay",
+    "case_id": "ccnl_open",
+    "dataset": "MultiFuzz",
+    "source_id": "ccnl_open",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\riot-ccn-lite-relay\\ccnl_open",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\riot-ccn-lite-relay\\config.yml"
+  },
+  {
+    "firmware": "riot-ccn-lite-relay",
+    "case_id": "dangling_evtimer",
+    "dataset": "MultiFuzz",
+    "source_id": "dangling_evtimer",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\riot-ccn-lite-relay\\dangling_evtimer",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\riot-ccn-lite-relay\\config.yml"
+  },
+  {
+    "firmware": "riot-ccn-lite-relay",
+    "case_id": "init_race",
+    "dataset": "MultiFuzz",
+    "source_id": "init_race",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\riot-ccn-lite-relay\\init_race",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\riot-ccn-lite-relay\\config.yml"
+  },
+  {
+    "firmware": "riot-ccn-lite-relay",
+    "case_id": "rtc_overflow",
+    "dataset": "MultiFuzz",
+    "source_id": "rtc_overflow",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\riot-ccn-lite-relay\\rtc_overflow",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\riot-ccn-lite-relay\\config.yml"
+  },
+  {
+    "firmware": "riot-gnrc_networking",
+    "case_id": "icmpv6_echo_send_overflow",
+    "dataset": "MultiFuzz",
+    "source_id": "icmpv6_echo_send_overflow",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\riot-gnrc_networking\\icmpv6_echo_send_overflow",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\riot-gnrc_networking\\config.yml"
+  },
+  {
+    "firmware": "utasker_USB",
+    "case_id": "control_callback_bad_interface",
+    "dataset": "MultiFuzz",
+    "source_id": "control_callback_bad_interface",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\utasker_USB\\control_callback_bad_interface",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\utasker_USB\\config.yml"
+  },
+  {
+    "firmware": "utasker_USB",
+    "case_id": "fnExtractFIFO_oob",
+    "dataset": "MultiFuzz",
+    "source_id": "fnExtractFIFO_oob",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\utasker_USB\\fnExtractFIFO_oob",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\utasker_USB\\config.yml"
+  },
+  {
+    "firmware": "utasker_USB",
+    "case_id": "fuzzware_27",
+    "dataset": "Fuzzware",
+    "source_id": "27",
+    "source_type": "nested_dir_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\utasker_USB\\Fuzzware\\crashing_input",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\utasker_USB\\Fuzzware\\config.yml"
+  },
+  {
+    "firmware": "Zephyr_SocketCan",
+    "case_id": "canbus_attach_arg_count",
+    "dataset": "MultiFuzz",
+    "source_id": "canbus_attach_arg_count",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Zephyr_SocketCan\\canbus_attach_arg_count",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\Zepyhr_SocketCan\\config.yml"
+  },
+  {
+    "firmware": "Zephyr_SocketCan",
+    "case_id": "canbus_attach_fp",
+    "dataset": "MultiFuzz",
+    "source_id": "canbus_attach_fp",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Zephyr_SocketCan\\canbus_attach_fp",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\Zepyhr_SocketCan\\config.yml"
+  },
+  {
+    "firmware": "Zephyr_SocketCan",
+    "case_id": "canbus_config_stm32_cc",
+    "dataset": "MultiFuzz",
+    "source_id": "canbus_config_stm32_cc",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Zephyr_SocketCan\\canbus_config_stm32_cc",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\Zepyhr_SocketCan\\config.yml"
+  },
+  {
+    "firmware": "Zephyr_SocketCan",
+    "case_id": "net_pkt",
+    "dataset": "MultiFuzz",
+    "source_id": "net_pkt",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Zephyr_SocketCan\\net_pkt",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\Zepyhr_SocketCan\\config.yml"
+  },
+  {
+    "firmware": "Zephyr_SocketCan",
+    "case_id": "pwm_cycles",
+    "dataset": "MultiFuzz",
+    "source_id": "pwm_cycles",
+    "source_type": "single_file_case",
+    "original_crash_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\test_crashes_backup_before_normalize\\Zephyr_SocketCan\\pwm_cycles",
+    "original_config_path": "C:\\Users\\11356\\Desktop\\NDSS\u8bba\u6587\u6750\u6599\\CCF-C\\firmware_crash_diagnosis\\firmwares\\Zepyhr_SocketCan\\config.yml"
+  }
+]
