@@ -1,22 +1,17 @@
 # FirmRoot
 
-FirmRoot localizes the root instruction of a crashing ARM Cortex-M firmware
-execution. It replays a crash input, collects runtime signals, retrieves a
-structurally diverse candidate set, and uses two-stage language-model reasoning
-to produce a ranked list of exact instruction addresses.
+FirmRoot localizes likely root-cause instructions in a crashing ARM Cortex-M
+firmware execution. It replays one crash input, collects runtime signals,
+retrieves a diverse candidate set, and uses one semantic ranking pass to
+return an ordered list of executed instruction addresses.
 
 ## Requirements
 
-FirmRoot is intended to run on 64-bit Linux. The tested environment uses:
+FirmRoot is intended for 64-bit Linux. The tested environment uses Ubuntu
+22.04, Python 3.10 or later, Rust 1.91.0, Clang, libclang, CMake, Git, and a
+standard C/C++ build toolchain.
 
-- Ubuntu 22.04
-- Python 3.10 or later
-- Rust 1.91.0
-- Clang and libclang
-- Git, CMake, a C/C++ build toolchain, and `pkg-config`
-- An OpenAI-compatible chat-completions API for the full `hybrid` backend
-
-On Ubuntu, install the native build dependencies with:
+Install the native dependencies on Ubuntu:
 
 ```bash
 sudo apt update
@@ -31,7 +26,7 @@ sudo apt install -y \
     python3
 ```
 
-Install and select the tested Rust toolchain:
+Install Rust with rustup if it is not already available:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -40,36 +35,27 @@ rustup toolchain install 1.91.0
 rustup default 1.91.0
 ```
 
-FirmRoot's Python frontend uses only the Python standard library. No `pip`
-packages are required.
+The Python frontend uses only the standard library.
 
 ## Installation
 
-Clone FirmRoot together with its Ghidra submodule:
+Clone FirmRoot with its Ghidra submodule:
 
 ```bash
 git clone --recurse-submodules <FIRMROOT_REPOSITORY_URL> FirmRoot
 cd FirmRoot
 ```
 
-If FirmRoot was cloned without `--recurse-submodules`, initialize Ghidra
-separately:
+For a clone without submodules, initialize the required Ghidra source with:
 
 ```bash
-git submodule update --init --recursive
+git submodule update --init backend/ghidra
 ```
 
-Icicle loads its processor descriptions from the Ghidra source tree. From the
-FirmRoot repository root, set:
+Set the Ghidra source path from the repository root:
 
 ```bash
 export GHIDRA_SRC="$(pwd)/backend/ghidra"
-```
-
-The following path should then exist:
-
-```text
-$GHIDRA_SRC/Ghidra/Processors/ARM
 ```
 
 Build the replay backend:
@@ -78,52 +64,44 @@ Build the replay backend:
 cargo build --release --manifest-path backend/Cargo.toml
 ```
 
-The resulting executable is written to:
-
-```text
-backend/target/release/firmware-crash-backend
-```
-
-FirmRoot also builds this executable automatically on first use if it is
-missing or older than the Rust source files.
+The backend executable is written to
+`backend/target/release/firmware-crash-backend`.
 
 ## Model Configuration
 
-The full FirmRoot pipeline uses an OpenAI-compatible API. The configuration
-below matches the models used in our evaluation:
+The complete `hybrid` backend uses an OpenAI-compatible chat-completions API.
+For DeepSeek, configure the API key and model as follows:
 
 ```bash
 export DEEPSEEK_API_KEY="<your-api-key>"
-export LLM_MODEL="deepseek-chat"
-export HYBRID_FOCUSED_MODEL="deepseek-v4-pro"
+export LLM_MODEL="deepseek-v4-flash"
+export LLM_THINKING_MODE="disabled"
 export LLM_MAX_COMPLETION_TOKENS=16384
 export LLM_MAX_RETRY_COMPLETION_TOKENS=16384
 export LLM_API_TIMEOUT_SECONDS=600
 ```
 
-For another OpenAI-compatible provider, configure the endpoint and key
-explicitly:
+For another OpenAI-compatible provider:
 
 ```bash
 export LLM_API_URL="https://example.com/v1/chat/completions"
 export LLM_API_KEY="<your-api-key>"
-export LLM_MODEL="<global-reranking-model>"
-export HYBRID_FOCUSED_MODEL="<focused-analysis-model>"
+export LLM_MODEL="<ranking-model>"
+export LLM_THINKING_MODE="omit"
 ```
 
-When one model is used for both stages, set `HYBRID_FOCUSED_MODEL` to the same
-value as `LLM_MODEL`.
+The supported thinking modes are `enabled`, `disabled`, and `omit`. Use
+`omit` when the provider does not accept a `thinking` field.
 
 ## Analyze a Crash
 
-FirmRoot requires three target artifacts:
+FirmRoot requires:
 
 1. An ARM Cortex-M firmware image in ELF or raw binary format.
-2. A Fuzzware-compatible `config.yml` describing the memory map and firmware
-   image.
-3. The crash-inducing input to replay.
+2. A Fuzzware-compatible `config.yml` describing the firmware and memory map.
+3. The input that reproduces the crash.
 
-Run the complete FirmRoot pipeline with:
+Run the complete analysis with:
 
 ```bash
 python3 cli.py analyze \
@@ -134,26 +112,22 @@ python3 cli.py analyze \
     --output out/firmroot-report.json
 ```
 
-Always pass `--backend hybrid` when using the complete FirmRoot system. The
-command prints a compact summary to the terminal and writes the complete JSON
-report to the path supplied through `--output`. If `--output` is omitted, the
-report is stored under `out/analyze_reports/`.
+The command prints a summary and writes the complete JSON report to the path
+given by `--output`. Without `--output`, the report is written under
+`out/analyze_reports/`.
 
-The ranked exact-PC results are available in:
+The ranked instruction results are stored in:
 
 ```text
 diagnosis.root_instruction_candidates
 ```
 
-Each entry records the final rank, instruction address, disassembly and the
-runtime-grounded information used during localization. Timing and API usage
-are recorded in `timing` and `diagnosis.metadata`.
+Each result contains the rank, program counter, disassembly, function symbol
+when available, runtime signals, and the local context used for ranking.
+Timing and API usage are recorded under `timing` and `diagnosis.metadata`.
 
-### Configuration Generation
-
-The `--config` argument may be omitted. FirmRoot first looks for `config.yml`
-beside the firmware image and otherwise asks the replay backend to generate a
-configuration:
+If `--config` is omitted, FirmRoot first looks for `config.yml` beside the
+firmware image and otherwise asks the replay backend to generate one:
 
 ```bash
 python3 cli.py analyze \
@@ -162,12 +136,11 @@ python3 cli.py analyze \
     --backend hybrid
 ```
 
-For reproducible analysis, review the generated configuration and pass it
-explicitly in later runs.
+Review a generated configuration before using it for a later analysis.
 
-## Structural-Only Analysis
+## Structural Analysis
 
-The structural backend performs replay, runtime signal construction, and
+The `structural` backend performs replay, runtime signal construction, and
 candidate retrieval without making an API request:
 
 ```bash
@@ -179,69 +152,4 @@ python3 cli.py analyze \
     --output out/structural-report.json
 ```
 
-This mode does not require `LLM_API_KEY` or `DEEPSEEK_API_KEY`.
-
-## Useful Commands
-
-Show the available commands and arguments:
-
-```bash
-python3 cli.py --help
-python3 cli.py analyze --help
-```
-
-Enable replay progress messages when diagnosing setup problems:
-
-```bash
-export FCD_VERBOSE_REPLAY=1
-```
-
-## Troubleshooting
-
-### Ghidra processor specification not found
-
-Confirm that the submodule is initialized and `GHIDRA_SRC` is an absolute path:
-
-```bash
-git submodule update --init --recursive
-export GHIDRA_SRC="$(pwd)/backend/ghidra"
-test -d "$GHIDRA_SRC/Ghidra/Processors/ARM"
-```
-
-### Bindgen cannot locate libclang
-
-Install `libclang-dev` and `llvm-dev`. On systems with multiple LLVM versions,
-set `LIBCLANG_PATH` to the directory containing `libclang.so` before rebuilding.
-
-### Replay backend is stale or incompatible
-
-Rebuild the release executable:
-
-```bash
-cargo clean --manifest-path backend/Cargo.toml
-cargo build --release --manifest-path backend/Cargo.toml
-```
-
-### Model request times out
-
-Increase the timeout while keeping the same endpoint and models:
-
-```bash
-export LLM_API_TIMEOUT_SECONDS=900
-```
-
-## Repository Layout
-
-```text
-cli.py                         Command-line interface
-replay.py                      Rust replay-backend wrapper
-evidence.py                    Runtime signal construction
-diagnosis.py                   Structural retrieval and hybrid localization
-models.py                      Shared result and replay data structures
-backend/src/                   FirmRoot replay instrumentation
-backend/vendor/icicle-cortexm/ Cortex-M emulator integration
-backend/ghidra/                Ghidra Git submodule
-```
-
-Do not commit API keys, generated reports, or `backend/target/` build artifacts
-to the repository.
+This mode does not require an API key.

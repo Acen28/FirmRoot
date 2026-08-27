@@ -4,15 +4,12 @@ import argparse
 import json
 import re
 import time
-from collections import Counter
 from pathlib import Path
 
 from diagnosis import build_diagnoser
 from evidence import EvidenceExtractor, to_serializable_card
-from firmwares import index_firmwares, match_firmware
-from ground_truth import load_all_ground_truth
 from parsers import parse_fuzzware_analysis_text, parse_multifuzz_replay_log
-from replay import IcicleReplayBackend, ReplayInput, infer_replay_task, task_priority
+from replay import IcicleReplayBackend, ReplayInput
 
 
 INSTRUCTION_RE = re.compile(r"0x[0-9a-fA-F]+")
@@ -21,7 +18,6 @@ BACKEND_CHOICES = (
     "taint",
     "structural",
     "hybrid",
-    "llm_only",
     "llm",
     "rule_no_init",
     "rule_no_memory",
@@ -78,61 +74,6 @@ def _ranked_candidates_from_location_candidates(location_candidates: list[str]) 
             }
         )
     return ranked
-
-
-def cmd_build_ground_truth(args: argparse.Namespace) -> int:
-    root = Path(args.root).resolve()
-    output = Path(args.output).resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-
-    samples = load_all_ground_truth(root)
-    payload = [sample.to_dict() for sample in samples]
-    output.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-
-    print(f"Wrote {len(samples)} crash samples to {output}")
-    return 0
-
-
-def cmd_stats(args: argparse.Namespace) -> int:
-    data = json.loads(Path(args.input).resolve().read_text(encoding="utf-8"))
-    by_dataset = Counter(x["dataset"] for x in data)
-    by_label = Counter((x["dataset"], x["label_category"], x["is_real_bug"]) for x in data)
-    by_root_cause = Counter((x["dataset"], x.get("root_cause_label")) for x in data)
-
-    print(f"Total samples: {len(data)}")
-    print("By dataset:")
-    for dataset, count in sorted(by_dataset.items()):
-        print(f"  {dataset}: {count}")
-    print("By dataset/label:")
-    for key, count in sorted(by_label.items()):
-        print(f"  {key}: {count}")
-    print("By dataset/root-cause:")
-    for key, count in sorted(by_root_cause.items()):
-        print(f"  {key}: {count}")
-    return 0
-
-
-def cmd_build_replay_manifest(args: argparse.Namespace) -> int:
-    data = json.loads(Path(args.input).resolve().read_text(encoding="utf-8"))
-    firmware_specs = index_firmwares(Path(args.firmwares).resolve())
-    sample_type = type("Sample", (), {})
-    samples = []
-    for item in data:
-        sample = sample_type()
-        for key, value in item.items():
-            setattr(sample, key, value)
-        samples.append(sample)
-
-    samples.sort(key=task_priority)
-    if args.limit is not None:
-        samples = samples[: args.limit]
-
-    tasks = [infer_replay_task(sample, match_firmware(sample.target, firmware_specs)) for sample in samples]
-    output = Path(args.output).resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps([task.to_dict() for task in tasks], indent=2), encoding="utf-8")
-    print(f"Wrote {len(tasks)} replay tasks to {output}")
-    return 0
 
 
 def cmd_parse_multifuzz_log(args: argparse.Namespace) -> int:
@@ -226,101 +167,9 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_batch_analyze(args: argparse.Namespace) -> int:
-    data = json.loads(Path(args.input).resolve().read_text(encoding="utf-8"))
-    firmware_specs = index_firmwares(Path(args.firmwares).resolve())
-
-    selected_ids = None
-    if args.crash_ids:
-        selected_ids = {x.strip() for x in args.crash_ids.split(",") if x.strip()}
-
-    results = []
-    backend = IcicleReplayBackend()
-    extractor = EvidenceExtractor()
-    diagnoser = build_diagnoser(args.backend)
-    for item in data:
-        if selected_ids is not None and item["crash_id"] not in selected_ids:
-            continue
-
-        firmware = match_firmware(item["target"], firmware_specs)
-        if firmware is None:
-            continue
-        crash_path = item.get("crashing_input_path")
-        if not crash_path:
-            continue
-        config_path = item.get("config_path") or firmware.config
-
-        sample = type("Sample", (), {})()
-        sample.crash_id = item["crash_id"]
-        sample.target = item["target"]
-
-        replay_input = ReplayInput(
-            firmware=Path(firmware.elf or firmware.binary),
-            config=Path(config_path) if config_path else None,
-            crashing_input=Path(crash_path),
-            sample=sample,
-        )
-        try:
-            evidence = backend.replay(replay_input)
-            card = extractor.build_card(evidence)
-            diagnosis = diagnoser.diagnose(card)
-            if diagnosis and not diagnosis.root_instruction_candidates:
-                diagnosis.root_instruction_candidates = _ranked_candidates_from_location_candidates(
-                    diagnosis.location_candidates
-                )
-            error = None
-        except Exception as exc:
-            evidence = None
-            card = None
-            diagnosis = None
-            error = str(exc)
-
-        results.append(
-            {
-                "crash_id": item["crash_id"],
-                "target": item["target"],
-                "ground_truth_real_bug": item["is_real_bug"],
-                "ground_truth_root_cause": item.get("root_cause_label"),
-                "backend": diagnosis.backend if diagnosis else args.backend,
-                "predicted_real_bug": diagnosis.predicted_real_bug if diagnosis else None,
-                "predicted_root_cause": diagnosis.predicted_root_cause if diagnosis else None,
-                "predicted_manifestation": diagnosis.predicted_manifestation if diagnosis else None,
-                "confidence": diagnosis.confidence if diagnosis else None,
-                "location_candidates": diagnosis.location_candidates if diagnosis else [],
-                "root_instruction_candidates": diagnosis.root_instruction_candidates if diagnosis else [],
-                "likely_fault_instruction": diagnosis.likely_fault_instruction if diagnosis else None,
-                "likely_fault_function": diagnosis.likely_fault_function if diagnosis else None,
-                "rationale": diagnosis.rationale if diagnosis else None,
-                "error": error,
-            }
-        )
-
-    output = Path(args.output).resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(results, indent=2), encoding="utf-8")
-    print(f"Wrote {len(results)} batch diagnosis results to {output}")
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Firmware crash diagnosis prototype tooling")
     sub = parser.add_subparsers(dest="command", required=True)
-
-    p_build = sub.add_parser("build-ground-truth", help="Parse current benchmark assets into JSON")
-    p_build.add_argument("--root", required=True, help="Path to the Ground-truth directory")
-    p_build.add_argument("--output", required=True, help="Path to output JSON file")
-    p_build.set_defaults(func=cmd_build_ground_truth)
-
-    p_stats = sub.add_parser("stats", help="Print a summary of the parsed ground truth")
-    p_stats.add_argument("--input", required=True, help="Path to a generated ground-truth JSON file")
-    p_stats.set_defaults(func=cmd_stats)
-
-    p_manifest = sub.add_parser("build-replay-manifest", help="Build replay task manifest from parsed ground truth")
-    p_manifest.add_argument("--input", required=True, help="Path to a generated ground-truth JSON file")
-    p_manifest.add_argument("--firmwares", required=True, help="Path to the firmware repository root")
-    p_manifest.add_argument("--output", required=True, help="Path to output replay manifest JSON")
-    p_manifest.add_argument("--limit", type=int, default=None, help="Optional number of highest-priority tasks to emit")
-    p_manifest.set_defaults(func=cmd_build_replay_manifest)
 
     p_parse = sub.add_parser("parse-multifuzz-log", help="Parse a replay log generated from a MultiFuzz-style run")
     p_parse.add_argument("--crash-id", required=True, help="Crash identifier")
@@ -346,19 +195,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Diagnosis backend to run",
     )
     p_analyze.set_defaults(func=cmd_analyze)
-
-    p_batch = sub.add_parser("batch-analyze", help="Run analysis on a set of structured crash samples")
-    p_batch.add_argument("--input", required=True, help="Path to the generated ground-truth JSON file")
-    p_batch.add_argument("--firmwares", required=True, help="Path to the firmware repository root")
-    p_batch.add_argument("--output", required=True, help="Path to output batch results JSON")
-    p_batch.add_argument("--crash-ids", required=False, help="Comma-separated crash IDs to analyze")
-    p_batch.add_argument(
-        "--backend",
-        choices=BACKEND_CHOICES,
-        default="rule",
-        help="Diagnosis backend to run",
-    )
-    p_batch.set_defaults(func=cmd_batch_analyze)
 
     return parser
 

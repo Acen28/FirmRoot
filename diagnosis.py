@@ -749,7 +749,7 @@ class LLMBasedDiagnoser:
     """Rule-free, hierarchical LLM diagnosis over raw evidence and the full trace."""
 
     DEFAULT_API_URL = "https://api.deepseek.com/chat/completions"
-    DEFAULT_MODEL = "deepseek-chat"
+    DEFAULT_MODEL = "deepseek-v4-flash"
     DEFAULT_TRACE_PAGE_SIZE = 512
     DEFAULT_TRACE_CHUNK_SIZE = 12000
     DEFAULT_TRACE_CHUNK_PAGES = 512
@@ -765,6 +765,26 @@ class LLMBasedDiagnoser:
             raise ValueError(f"{name} must be an integer") from exc
         if value < minimum:
             raise ValueError(f"{name} must be at least {minimum}")
+        return value
+
+    @staticmethod
+    def _thinking_mode(stage: str) -> str:
+        name = "LLM_THINKING_MODE"
+        default = "disabled"
+        value = os.environ.get(name, default).strip().lower()
+        aliases = {
+            "1": "enabled",
+            "true": "enabled",
+            "yes": "enabled",
+            "on": "enabled",
+            "0": "disabled",
+            "false": "disabled",
+            "no": "disabled",
+            "off": "disabled",
+        }
+        value = aliases.get(value, value)
+        if value not in {"enabled", "disabled", "omit"}:
+            raise ValueError(f"{name} must be enabled, disabled, or omit")
         return value
 
     @staticmethod
@@ -933,7 +953,7 @@ class LLMBasedDiagnoser:
                 "rank": index,
             }
             if isinstance(item, dict):
-                for key in ("causal_role", "decisive_evidence"):
+                for key in ("causal_role",):
                     value = item.get(key)
                     if isinstance(value, str):
                         normalized[key] = value[:240]
@@ -1008,6 +1028,9 @@ class LLMBasedDiagnoser:
                     {"role": "user", "content": prompt + retry_instruction},
                 ],
             }
+            thinking_mode = self._thinking_mode(stage)
+            if thinking_mode != "omit":
+                body["thinking"] = {"type": thinking_mode}
             req = request.Request(
                 api_url,
                 data=json.dumps(body, separators=(",", ":")).encode("utf-8"),
@@ -1507,6 +1530,7 @@ class LLMBasedDiagnoser:
         usage.update(
             {
                 "model": api[2],
+                "thinking_mode": self._thinking_mode("final ranking"),
                 "rule_fallback_used": False,
                 "evidence_mode": "compact_raw_no_llm_preprocessing",
                 "evidence_chunk_count": 0,
@@ -2063,11 +2087,6 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
     """Rerank a compact structural pool using raw evidence and candidate-local trace contexts."""
 
     DEFAULT_HYBRID_POOL_SIZE = 100
-    HYBRID_GUARDRAIL_SLOTS = 2
-    HYBRID_GUARDRAIL_MAX_STRUCTURAL_RANK = 20
-    HYBRID_GUARDRAIL_MIN_LLM_RANK = 10
-    DEFAULT_FOCUSED_POOL_SIZE = 24
-    FOCUSED_TOP_K = 5
 
     @staticmethod
     def _candidate_evidence_summary(candidate: dict) -> str:
@@ -2098,398 +2117,6 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
             summaries.append("terminal/backtrace evidence only; may be a manifestation")
         return "; ".join(summaries) or "no direct causal anchor in runtime evidence"
 
-    @staticmethod
-    def _evidence_guardrail_score(candidate: dict) -> tuple[float, list[str]]:
-        """Score only evidence that can distinguish a root from a terminal symptom."""
-        signals = set(candidate.get("matched_signals") or [])
-        classes = set(candidate.get("instruction_classes") or [])
-        score = 0.0
-        reasons: list[str] = []
-
-        if "long_lived_nonstack_memory_definition" in signals:
-            score += 100.0
-            reasons.append("long_lived_memory_definition")
-        if "cross_function_memory_definition" in signals:
-            score += 24.0
-            reasons.append("cross_function_definition")
-        if "terminal_long_lived_memory_use" in signals:
-            score += 84.0
-            reasons.append("terminal_long_lived_memory_use")
-        if "exact_memory_write_pc" in signals and "store" in classes:
-            score += 64.0
-            reasons.append("exact_store_evidence")
-        elif "exact_memory_write_pc" in signals:
-            score += 20.0
-            reasons.append("exact_memory_evidence")
-        if "evidence_anchor_neighbor" in signals and "store" in classes:
-            # An adjacent store is useful when the instrumentation PC is at the
-            # beginning of the instruction group rather than the actual store.
-            score += 48.0
-            reasons.append("store_anchor_neighbor")
-        elif "evidence_anchor_neighbor" in signals:
-            score += 12.0
-            reasons.append("anchor_neighbor")
-
-        terminal_only = bool(signals & {"stack_or_last_block_pc", "last_block_symbol_pc"}) and not bool(
-            signals
-            & {
-                "long_lived_nonstack_memory_definition",
-                "cross_function_memory_definition",
-                "exact_memory_write_pc",
-                "evidence_anchor_neighbor",
-            }
-        )
-        if terminal_only and candidate.get("delta_to_trace_end", 0) <= 256:
-            score -= 36.0
-            reasons.append("terminal_symptom_penalty")
-        return score, reasons
-
-    @classmethod
-    def _final_hybrid_order(
-        cls, items: list[dict], structural_pool: list[dict], expected_count: int
-    ) -> tuple[list[dict], int, bool]:
-        """Blend LLM judgment with a small, auditable evidence guardrail."""
-        by_id = {int(item["candidate_id"]): item for item in structural_pool}
-        llm_rank = {int(item["candidate_id"]): rank for rank, item in enumerate(items, 1)}
-        enriched: list[dict] = []
-        for item in items:
-            original = by_id[item["candidate_id"]]
-            evidence_score, evidence_reasons = cls._evidence_guardrail_score(original)
-            rank = llm_rank.get(item["candidate_id"], expected_count + original["rank"])
-            # The LLM remains the main signal. Evidence is only allowed to
-            # reserve a small number of positions for strong causal anchors.
-            blended_score = (expected_count - rank + 1) + evidence_score * 0.18
-            enriched.append(
-                {
-                    **original,
-                    "llm_rank": rank,
-                    "hybrid_evidence_score": round(evidence_score, 4),
-                    "hybrid_evidence_reasons": evidence_reasons,
-                    "hybrid_blended_score": round(blended_score, 4),
-                    "_evidence_score": evidence_score,
-                }
-            )
-
-        strong = sorted(
-            [
-                item
-                for item in enriched
-                if item["_evidence_score"] >= 40.0
-                and item.get("rank", item.get("structural_rank", 10**9))
-                <= cls.HYBRID_GUARDRAIL_MAX_STRUCTURAL_RANK
-                and item["llm_rank"] > cls.HYBRID_GUARDRAIL_MIN_LLM_RANK
-                and item["candidate_id"] in llm_rank
-            ],
-            key=lambda item: (
-                -item["_evidence_score"],
-                item["llm_rank"],
-                item.get("structural_rank", item.get("rank", 0)),
-            ),
-        )[: cls.HYBRID_GUARDRAIL_SLOTS]
-        strong_ids = {item["candidate_id"] for item in strong}
-        remaining = [item for item in enriched if item["candidate_id"] not in strong_ids]
-        ordered = strong + remaining
-        ordered = ordered[:expected_count]
-        changed = [item["candidate_id"] for item in ordered] != [item["candidate_id"] for item in items]
-        return ordered, len(strong), changed
-
-    @staticmethod
-    def _protect_terminal_direct_use(
-        items: list[dict], structural_pool: list[dict], expected_count: int
-    ) -> tuple[list[dict], int, bool]:
-        protected = next(
-            (
-                candidate
-                for candidate in structural_pool
-                if "terminal_long_lived_memory_use"
-                in set(candidate.get("matched_signals") or [])
-            ),
-            None,
-        )
-        if protected is None:
-            return items, 0, False
-        candidate_id = int(protected["candidate_id"])
-        current_ids = [item["candidate_id"] for item in items]
-        if candidate_id in current_ids[:2]:
-            return items, 1, False
-        protected_item = {
-            "candidate_id": candidate_id,
-            "reason": "protected direct terminal use with long-lived memory-flow evidence",
-        }
-        remaining = [item for item in items if item["candidate_id"] != candidate_id]
-        ordered = ([remaining[0], protected_item] + remaining[1:])[:expected_count]
-        return ordered, 1, True
-
-    @staticmethod
-    def _memory_flow_distance_bonus(edges: list[dict], role: str, scale: float, cap: float) -> float:
-        distances = [
-            max(0, int(edge.get("distance") or 0))
-            for edge in edges
-            if edge.get("role") == role
-        ]
-        if not distances:
-            return 0.0
-        return min(cap, math.log2(max(distances) + 1) * scale)
-
-    @classmethod
-    def _max_memory_flow_distance(cls, edges: list[dict], role: str) -> int:
-        distances = [
-            max(0, int(edge.get("distance") or 0))
-            for edge in edges
-            if edge.get("role") == role
-        ]
-        return max(distances, default=0)
-
-    @classmethod
-    def _exact_top1_evidence_score(
-        cls,
-        candidate: dict,
-        focused_role: str | None,
-    ) -> tuple[float, list[str]]:
-        """Choose the exact-PC winner using only auditable dynamic evidence."""
-        signals = set(candidate.get("matched_signals") or [])
-        classes = set(candidate.get("instruction_classes") or [])
-        edges = candidate.get("memory_flow_edges") or []
-        definition_edges = [edge for edge in edges if edge.get("role") == "definition"]
-        use_edges = [edge for edge in edges if edge.get("role") == "use"]
-        max_definition_distance = cls._max_memory_flow_distance(edges, "definition")
-        supports_definition = bool(definition_edges) or (
-            "long_lived_nonstack_memory_definition" in signals
-        )
-        supports_use = bool(use_edges) or bool(
-            signals & {"long_lived_nonstack_memory_use", "terminal_long_lived_memory_use"}
-        )
-        terminal_direct_instruction = bool(
-            "terminal_fault_instruction" in signals
-            and classes & {"load", "store", "control", "check"}
-        )
-
-        score = 0.0
-        reasons: list[str] = []
-
-        if focused_role == "direct_violating_use":
-            score += 100.0
-            reasons.append("focused role marks a direct violating use")
-        elif focused_role == "state_creator":
-            score += 56.0
-            reasons.append("focused role marks an earlier state creator")
-        elif focused_role == "propagation":
-            score += 12.0
-            reasons.append("focused role marks a propagation step")
-        elif focused_role == "terminal_symptom" and not terminal_direct_instruction:
-            score -= 24.0
-            reasons.append("focused role marks a likely terminal symptom")
-
-        if "terminal_long_lived_memory_use" in signals:
-            score += 128.0
-            reasons.append("terminal long-lived memory use is directly observed")
-        if terminal_direct_instruction:
-            score += 152.0
-            reasons.append("terminal fault instruction is a concrete load/store/control site")
-
-        if supports_definition:
-            definition_bonus = 92.0 + cls._memory_flow_distance_bonus(
-                edges, "definition", scale=4.5, cap=56.0
-            )
-            score += definition_bonus
-            reasons.append("verified long-lived state definition reaches the crash")
-        if "cross_function_memory_definition" in signals and supports_definition:
-            score += 20.0
-            reasons.append("definition crosses function boundaries")
-
-        if supports_use:
-            use_bonus = 36.0 + cls._memory_flow_distance_bonus(
-                edges, "use", scale=3.0, cap=30.0
-            )
-            score += use_bonus
-            reasons.append("verified long-lived state use is executed near the crash")
-        if "cross_function_memory_use" in signals and supports_use:
-            score += 12.0
-            reasons.append("use crosses function boundaries")
-
-        if "exact_memory_write_pc" in signals:
-            if supports_definition:
-                score += 18.0
-                reasons.append("the executed write PC matches the observed definition site")
-            elif "store" in classes:
-                score += 6.0
-                reasons.append("the executed store PC matches runtime evidence")
-            else:
-                score += 2.0
-                reasons.append("runtime evidence touched this PC")
-
-        if "evidence_anchor_neighbor" in signals:
-            if supports_definition or supports_use or terminal_direct_instruction:
-                score += 10.0
-                reasons.append("the PC is adjacent to a directly observed evidence anchor")
-            else:
-                score += 2.0
-                reasons.append("the PC is near an evidence anchor")
-
-        if focused_role == "state_creator" and not supports_definition:
-            score -= 72.0
-            reasons.append("state creator claim is unsupported by verified memory flow")
-        if focused_role == "direct_violating_use" and not (
-            supports_use or terminal_direct_instruction
-        ):
-            score -= 48.0
-            reasons.append("direct use claim lacks a verified use-side anchor")
-        if "exact_memory_write_pc" in signals and not supports_definition:
-            score -= 14.0
-            reasons.append("exact write evidence alone is too weak for exact root selection")
-        if (
-            supports_definition
-            and not supports_use
-            and max_definition_distance
-            and max_definition_distance < 1024
-        ):
-            score -= 96.0
-            reasons.append("short-lived local definition is weaker than a direct faulting terminal instruction")
-
-        terminal_only = bool(signals & {"stack_or_last_block_pc", "last_block_symbol_pc"}) and not bool(
-            signals
-            & {
-                "long_lived_nonstack_memory_definition",
-                "cross_function_memory_definition",
-                "long_lived_nonstack_memory_use",
-                "cross_function_memory_use",
-                "terminal_long_lived_memory_use",
-                "terminal_fault_instruction",
-                "exact_memory_write_pc",
-                "evidence_anchor_neighbor",
-            }
-        )
-        if terminal_only and candidate.get("delta_to_trace_end", 0) <= 256:
-            score -= 36.0
-            reasons.append("terminal-only backtrace evidence is penalized near the crash end")
-
-        return score, reasons
-
-    @classmethod
-    def _adjudicate_exact_top1(
-        cls,
-        championship_items: list[dict],
-        structural_pool: list[dict],
-        first_pass_rank_by_id: dict[int, int],
-        candidate_mode: str = "structural",
-    ) -> dict:
-        by_id = {int(item["candidate_id"]): item for item in structural_pool}
-        scored: list[dict] = []
-        for item in championship_items:
-            candidate_id = int(item["candidate_id"])
-            original = by_id[candidate_id]
-            score, reasons = cls._exact_top1_evidence_score(
-                original,
-                item.get("causal_role"),
-            )
-            decisive_evidence = "; ".join(reasons[:3]) or cls._candidate_evidence_summary(original)
-            scored.append(
-                {
-                    **item,
-                    "candidate_id": candidate_id,
-                    "decisive_evidence": decisive_evidence[:160],
-                    "_top1_score": score,
-                    "_top1_reasons": reasons,
-                    "_structural_rank": int(original.get("rank") or 10**9),
-                    "_first_pass_rank": int(first_pass_rank_by_id.get(candidate_id) or 10**9),
-                }
-            )
-
-        if candidate_mode == "structural":
-            tie_break = lambda item: (
-                -item["_top1_score"],
-                item["_structural_rank"],
-                item["_first_pass_rank"],
-                item["candidate_id"],
-            )
-        else:
-            tie_break = lambda item: (
-                -item["_top1_score"],
-                item["_first_pass_rank"],
-                item["candidate_id"],
-            )
-        winner = min(scored, key=tie_break)
-        return {
-            key: value
-            for key, value in winner.items()
-            if not key.startswith("_")
-        }
-
-    @classmethod
-    def _focused_candidate_ids(
-        cls,
-        items: list[dict],
-        structural_pool: list[dict],
-        pool_size: int,
-        candidate_mode: str = "structural",
-    ) -> list[int]:
-        """Build a compact finalist pool from independent ranking signals."""
-        by_id = {int(item["candidate_id"]): item for item in structural_pool}
-        selected: list[int] = []
-
-        def take(candidate_ids: list[int], quota: int) -> None:
-            added = 0
-            for candidate_id in candidate_ids:
-                if len(selected) >= pool_size or added >= quota:
-                    break
-                if candidate_id not in by_id or candidate_id in selected:
-                    continue
-                selected.append(candidate_id)
-                added += 1
-
-        # The semantic pass can recover deep structural candidates, while the
-        # structural and evidence lists prevent plausible dynamic anchors from
-        # being excluded by one noisy LLM ranking.
-        take([int(item["candidate_id"]) for item in items], min(12, pool_size))
-        if candidate_mode == "structural":
-            take(
-                [int(item["candidate_id"]) for item in structural_pool],
-                min(8, max(0, pool_size - len(selected))),
-            )
-        flow_candidates = sorted(
-            structural_pool,
-            key=lambda candidate: (
-                not bool(candidate.get("memory_flow_edges")),
-                -cls._evidence_guardrail_score(candidate)[0],
-                (
-                    int(candidate.get("rank") or 10**9)
-                    if candidate_mode == "structural"
-                    else int(candidate["candidate_id"])
-                ),
-            ),
-        )
-        take(
-            [int(item["candidate_id"]) for item in flow_candidates if item.get("memory_flow_edges")],
-            min(4, max(0, pool_size - len(selected))),
-        )
-        evidence_candidates = sorted(
-            structural_pool,
-            key=lambda candidate: (
-                -cls._evidence_guardrail_score(candidate)[0],
-                (
-                    int(candidate.get("rank") or 10**9)
-                    if candidate_mode == "structural"
-                    else int(candidate["candidate_id"])
-                ),
-            ),
-        )
-        if candidate_mode != "structural":
-            evidence_candidates = [
-                candidate
-                for candidate in evidence_candidates
-                if cls._evidence_guardrail_score(candidate)[0] > 0
-            ]
-        take(
-            [int(item["candidate_id"]) for item in evidence_candidates],
-            max(0, pool_size - len(selected)),
-        )
-        take(
-            [int(item["candidate_id"]) for item in items]
-            + [int(item["candidate_id"]) for item in structural_pool],
-            max(0, pool_size - len(selected)),
-        )
-        return selected
-
     def __init__(
         self,
         retriever: StructuralCandidateRetriever | None = None,
@@ -2511,10 +2138,8 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
             os.environ.get("LLM_API_URL", self.DEFAULT_API_URL),
             os.environ.get("LLM_MODEL", self.DEFAULT_MODEL),
         )
-        focused_model = os.environ.get("HYBRID_FOCUSED_MODEL", api[2])
         pool_size = self._env_int("HYBRID_POOL_SIZE", self.DEFAULT_HYBRID_POOL_SIZE, 30)
         structural_mode = self.candidate_mode == "structural"
-        sampler_seed = os.environ.get("LLM_ONLY_POOL_SEED", "firmroot-llm-only-v1")
         if structural_mode:
             retrieval_pool_size = max(
                 pool_size,
@@ -2531,7 +2156,7 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
             structural_pool = self.retriever.sample_unranked(
                 card.summary,
                 limit=pool_size,
-                seed=sampler_seed,
+                seed="firmroot-user-sampling-v1",
                 crash_id=card.crash_id,
             )
         if not structural_pool:
@@ -2700,172 +2325,10 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
                 f"{self.backend_name} ranking could not produce {expected_count} candidates from the "
                 f"{len(structural_pool)}-candidate input pool"
             )
-        focused_rerank_enabled = os.environ.get("HYBRID_FOCUSED_RERANK", "1").lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }
-        focused_rerank_success = False
-        focused_rerank_error = None
-        focused_rerank_candidate_count = 0
-        focused_rerank_usage = {
-            "api_calls": 0,
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-        }
-        top1_adjudication_enabled = os.environ.get("HYBRID_TOP1_ADJUDICATION", "1").lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }
-        top1_model = os.environ.get("HYBRID_TOP1_MODEL", focused_model)
-        top1_adjudication_success = False
-        top1_adjudication_error = None
-        top1_adjudication_candidate_count = 0
-        top1_adjudication_winner_id = None
-        top1_adjudication_usage = {
-            "api_calls": 0,
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-        }
-        first_pass_rank_by_id = {
+        global_rank_by_id = {
             item["candidate_id"]: rank for rank, item in enumerate(items, start=1)
         }
-        first_pass_usage = dict(usage)
-        if focused_rerank_enabled:
-            focus_pool_size = self._env_int(
-                "HYBRID_FOCUSED_POOL_SIZE", self.DEFAULT_FOCUSED_POOL_SIZE, self.FOCUSED_TOP_K
-            )
-            focus_ids = self._focused_candidate_ids(
-                items,
-                structural_pool,
-                min(focus_pool_size, len(structural_pool)),
-                candidate_mode=self.candidate_mode,
-            )
-            focus_id_set = set(focus_ids)
-            focus_presented_ids = sorted(
-                focus_id_set,
-                key=lambda candidate_id: hashlib.sha256(
-                    f"{card.crash_id}:focused:{candidate_id}".encode("utf-8")
-                ).digest(),
-            )
-            focus_contexts = [
-                contexts_by_id[candidate_id]
-                for candidate_id in focus_presented_ids
-                if candidate_id in contexts_by_id
-            ]
-            focus_context_ids: set[int] = set()
-            for context in focus_contexts:
-                focus_context_ids.update(context.get("first_context_ids") or [])
-                focus_context_ids.update(context.get("last_context_ids") or [])
-            focus_catalog = [
-                item
-                for item in compact_context_catalog
-                if int(item["candidate_id"]) in focus_context_ids
-            ]
-            focus_payload = {
-                "stage": "focused_causal_adjudication",
-                "candidate_order": "deterministically_shuffled_and_non_ranked",
-                "crash_context": self._core_evidence(card.summary),
-                "compact_raw_evidence": evidence_context,
-                "candidate_pool": [
-                    candidate_payload_by_id[candidate_id]
-                    for candidate_id in focus_presented_ids
-                ],
-                "local_dynamic_contexts": focus_contexts,
-                "context_instruction_catalog": focus_catalog,
-            }
-            focus_prompt = (
-                "Perform a focused causal adjudication of these firmware crash root candidates. "
-                "This is a second pass over a compact, multi-source finalist pool. Rank only the five "
-                "strongest root candidates; "
-                "do not preserve the input order and do not "
-                "assume the first pass was correct. Compare two causal archetypes: an earlier instruction "
-                "that created invalid state, and a direct terminal instruction that violated memory or control "
-                "safety. A terminal long-lived cross-function load/use is not merely a backtrace symptom; rank "
-                "it above unrelated initialization stores when its local context directly leads to the crash. "
-                "Compare first and last local contexts, memory flows, "
-                "and temporal distance to the crash. Runtime memory-write anchors and long-lived state "
-                "definitions are stronger than terminal/backtrace-only evidence. For each finalist identify "
-                "its causal_role as state_creator, direct_violating_use, propagation, or terminal_symptom. "
-                f"Return exactly {self.FOCUSED_TOP_K} distinct candidates as "
-                "{\"root_instruction_candidates\":[{\"candidate_id\":integer,"
-                "\"causal_role\":string,\"reason\":string}],\"rationale\":string}. "
-                "Use only candidate_pool IDs, keep each string under 160 characters, and return no other keys.\n"
-                + json.dumps(focus_payload, separators=(",", ":"))
-            )
-            focused_rerank_candidate_count = len(focus_presented_ids)
-            try:
-                focus_parsed, focus_usage = self._request_json(
-                    focus_prompt,
-                    f"{self.backend_name} focused adjudication",
-                    api[0],
-                    api[1],
-                    focused_model,
-                )
-                self._add_usage(usage, focus_usage)
-                focused_rerank_usage = {
-                    "api_calls": int(focus_usage.get("_api_calls") or 1),
-                    "prompt_tokens": int(focus_usage.get("prompt_tokens") or 0),
-                    "completion_tokens": int(focus_usage.get("completion_tokens") or 0),
-                }
-                focus_items = self._parse_candidate_items(
-                    focus_parsed.get("root_instruction_candidates"), focus_id_set
-                )
-                focus_returned_ids = [item["candidate_id"] for item in focus_items]
-                focus_positional_echo = focus_returned_ids == focus_presented_ids[: self.FOCUSED_TOP_K]
-                if len(focus_items) == self.FOCUSED_TOP_K and not focus_positional_echo:
-                    selected_ids = set(focus_returned_ids)
-                    items = (
-                        focus_items
-                        + [
-                            item
-                            for item in items
-                            if item["candidate_id"] not in selected_ids
-                        ]
-                    )[:expected_count]
-                    focused_rerank_success = True
-                    for key in ("predicted_root_cause", "predicted_manifestation", "confidence", "rationale"):
-                        if key in focus_parsed:
-                            parsed[key] = focus_parsed[key]
-            except Exception as exc:
-                focused_rerank_error = str(exc)
-
-        if focused_rerank_success and top1_adjudication_enabled:
-            championship_items = items[: self.FOCUSED_TOP_K]
-            championship_ids = [int(item["candidate_id"]) for item in championship_items]
-            championship_id_set = set(championship_ids)
-            top1_adjudication_candidate_count = len(championship_id_set)
-            try:
-                winner = self._adjudicate_exact_top1(
-                    championship_items,
-                    structural_pool,
-                    first_pass_rank_by_id,
-                    candidate_mode=self.candidate_mode,
-                )
-                winner_id = int(winner["candidate_id"])
-                previous = next(item for item in items if int(item["candidate_id"]) == winner_id)
-                winner_item = {**previous, **winner}
-                items = [winner_item] + [
-                    item for item in items if int(item["candidate_id"]) != winner_id
-                ]
-                top1_adjudication_winner_id = winner_id
-                top1_adjudication_success = True
-            except Exception as exc:
-                top1_adjudication_error = str(exc)
-
-        if focused_rerank_success:
-            items, guardrail_count, guardrail_changed = self._protect_terminal_direct_use(
-                items, structural_pool, expected_count
-            )
-        elif structural_mode:
-            items, guardrail_count, guardrail_changed = self._final_hybrid_order(
-                items, structural_pool, expected_count
-            )
-        else:
-            guardrail_count, guardrail_changed = 0, False
+        global_usage = dict(usage)
         by_id = {int(item["candidate_id"]): item for item in structural_pool}
         ranked = []
         for rank, item in enumerate(items, start=1):
@@ -2879,9 +2342,7 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
                     "source": self.backend_name,
                     "score": float(101 - rank),
                     "reason": item.get("reason"),
-                    "first_pass_rank": first_pass_rank_by_id.get(item["candidate_id"]),
-                    "focused_causal_role": item.get("causal_role"),
-                    "top1_decisive_evidence": item.get("decisive_evidence"),
+                    "global_rank": global_rank_by_id.get(item["candidate_id"]),
                     "causal_evidence_summary": self._candidate_evidence_summary(original),
                     "llm_rank": item.get("llm_rank"),
                     "hybrid_evidence_score": item.get("hybrid_evidence_score"),
@@ -2891,6 +2352,7 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
             )
         usage.update({
             "model": api[2],
+            "thinking_mode": self._thinking_mode(f"{self.backend_name} final ranking"),
             "rule_fallback_used": False,
             "structural_fallback_used": False,
             "structural_candidate_pool": full_structural_pool,
@@ -2901,8 +2363,6 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
             "llm_input_candidate_pool_total_eligible": len(
                 set(int(candidate_id) for candidate_id in (card.summary.get("instruction_trace") or []))
             ),
-            "llm_only_pool_seed": sampler_seed if not structural_mode else None,
-            "llm_only_pool_sampler": "sha256-v1" if not structural_mode else None,
             "llm_candidate_pool_size": len(structural_pool),
             "hybrid_context_instruction_count": len(compact_context_catalog),
             "hybrid_context_window": self._env_int("HYBRID_CONTEXT_WINDOW", self.retriever.DEFAULT_CONTEXT_WINDOW, 1),
@@ -2915,38 +2375,9 @@ class HybridLLMDiagnoser(LLMBasedDiagnoser):
             "hybrid_output_completed_by_structural_fill": output_completed_by_structural_fill,
             "hybrid_candidate_fill_count": candidate_fill_count,
             "hybrid_output_completed_by_candidate_fill": output_completed_by_candidate_fill,
-            "hybrid_evidence_guardrail_enabled": structural_mode,
-            "hybrid_evidence_guardrail_slots": self.HYBRID_GUARDRAIL_SLOTS,
-            "hybrid_evidence_guardrail_max_structural_rank": self.HYBRID_GUARDRAIL_MAX_STRUCTURAL_RANK,
-            "hybrid_evidence_guardrail_min_llm_rank": self.HYBRID_GUARDRAIL_MIN_LLM_RANK,
-            "hybrid_evidence_guardrail_count": guardrail_count,
-            "hybrid_evidence_guardrail_changed_order": guardrail_changed,
-            "hybrid_focused_rerank_enabled": focused_rerank_enabled,
-            "hybrid_focused_model": focused_model,
-            "hybrid_focused_rerank_success": focused_rerank_success,
-            "hybrid_focused_rerank_candidate_count": focused_rerank_candidate_count,
-            "hybrid_focused_rerank_top_k": self.FOCUSED_TOP_K,
-            "hybrid_focused_rerank_error": focused_rerank_error,
-            "hybrid_focused_pool_strategy": (
-                "union_first_pass_structural_memory_flow_evidence"
-                if structural_mode
-                else "union_first_pass_memory_flow_runtime_anchors"
-            ),
-            "hybrid_first_pass_api_calls": first_pass_usage.get("api_calls", 0),
-            "hybrid_first_pass_prompt_tokens": first_pass_usage.get("prompt_tokens", 0),
-            "hybrid_first_pass_completion_tokens": first_pass_usage.get("completion_tokens", 0),
-            "hybrid_focused_api_calls": focused_rerank_usage["api_calls"],
-            "hybrid_focused_prompt_tokens": focused_rerank_usage["prompt_tokens"],
-            "hybrid_focused_completion_tokens": focused_rerank_usage["completion_tokens"],
-            "hybrid_top1_adjudication_enabled": top1_adjudication_enabled,
-            "hybrid_top1_model": top1_model,
-            "hybrid_top1_adjudication_success": top1_adjudication_success,
-            "hybrid_top1_adjudication_candidate_count": top1_adjudication_candidate_count,
-            "hybrid_top1_adjudication_winner_id": top1_adjudication_winner_id,
-            "hybrid_top1_adjudication_error": top1_adjudication_error,
-            "hybrid_top1_api_calls": top1_adjudication_usage["api_calls"],
-            "hybrid_top1_prompt_tokens": top1_adjudication_usage["prompt_tokens"],
-            "hybrid_top1_completion_tokens": top1_adjudication_usage["completion_tokens"],
+            "hybrid_global_api_calls": global_usage.get("api_calls", 0),
+            "hybrid_global_prompt_tokens": global_usage.get("prompt_tokens", 0),
+            "hybrid_global_completion_tokens": global_usage.get("completion_tokens", 0),
             "llm_positional_echo_detected": positional_echo_detected,
             "llm_rerank_changed_structural_top30": (
                 [item["candidate_id"] for item in items]
@@ -3001,9 +2432,4 @@ def build_diagnoser(name: str):
         return StructuralDiagnoser()
     if normalized == "hybrid":
         return HybridLLMDiagnoser()
-    if normalized == "llm_only":
-        return HybridLLMDiagnoser(
-            candidate_mode="non_structural",
-            backend_name="llm_only",
-        )
     raise ValueError(f"unknown diagnosis backend: {name}")
